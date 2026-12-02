@@ -68,26 +68,28 @@ make preview
 
 ## Deployment
 
-### GitHub Pages (omicsgbench.github.io)
+The site is served by GitHub Pages at <https://omicsgbench.github.io>. It's a root-level site (`site: 'https://omicsgbench.github.io'` in `astro.config.mjs`, no `base`), so the build output lives on the `main` branch of [`omicsgbench/omicsgbench.github.io`](https://github.com/omicsgbench/omicsgbench.github.io). That repo holds only built files; the source stays here.
 
-The site is a root-level GitHub Pages site (`site: 'https://omicsgbench.github.io'` in `astro.config.mjs`, no `base`), so it lives in the repo `omicsgbench/omicsgbench.github.io`. The [Deploy Website](../.github/workflows/deploy-website.yml) workflow builds `webapp/` and pushes `dist/` to that repo's `main` branch. It only runs when triggered manually.
+### From your machine
 
-One-time setup:
-
-1. Create the GitHub organization `omicsgbench` and a public repo `omicsgbench.github.io` in it.
-2. Generate a key pair: `ssh-keygen -t ed25519 -N "" -C omicsgbench-website -f deploy_key`.
-3. In `omicsgbench/omicsgbench.github.io` → Settings → Deploy keys, add `deploy_key.pub` with **write access**.
-4. In `geometric-intelligence/OmicsGBench` → Settings → Secrets and variables → Actions, add the private key `deploy_key` as `WEBSITE_DEPLOY_KEY`.
-5. Run the workflow: Actions → Deploy Website → Run workflow (or `gh workflow run deploy-website.yml`).
-6. In `omicsgbench.github.io` → Settings → Pages, set the source to "Deploy from a branch", `main`, `/ (root)`.
-
-### Cloudflare Pages
+Clone the Pages repo next to this one, then deploy:
 
 ```bash
+git clone https://github.com/omicsgbench/omicsgbench.github.io.git ../../omicsgbench.github.io  # once
 make deploy
 ```
 
-This runs `wrangler pages deploy dist/ --project-name omicsgbench`, which serves the site at `omicsgbench.pages.dev`. Cloudflare can't rename a Pages project; the old `ogbench` project at `ogbench.pages.dev` keeps serving the previous build until it is deleted in the Cloudflare dashboard.
+`make deploy` typechecks, builds, replaces everything in the clone except `.git` with `dist/`, commits as `Deploy OmicsGBench@<sha>` (with a `-dirty` suffix for uncommitted changes), and pushes to `main`. Pass `PAGES_REPO=/path/to/clone` to use a clone somewhere else. The site updates a minute or two after the push.
+
+You need push access to `omicsgbench/omicsgbench.github.io`: sign in as `omicsgbench`, or have that account add you under Settings → Collaborators. If <https://omicsgbench.github.io> doesn't come up after the first push, the `omicsgbench` account has to set Settings → Pages → Source to "Deploy from a branch", `main`, `/ (root)`.
+
+### From GitHub Actions
+
+The [Deploy Website](../.github/workflows/deploy-website.yml) workflow does the same from CI when triggered manually (`gh workflow run deploy-website.yml`). It needs a deploy key:
+
+1. Generate a key pair: `ssh-keygen -t ed25519 -N "" -C omicsgbench-website -f deploy_key`.
+2. In `omicsgbench/omicsgbench.github.io` → Settings → Deploy keys, add `deploy_key.pub` with **write access**.
+3. In `geometric-intelligence/OmicsGBench` → Settings → Secrets and variables → Actions, add the private key `deploy_key` as `WEBSITE_DEPLOY_KEY`.
 
 ### Other hosts
 
@@ -163,7 +165,7 @@ make results GNN_CSV=/path/to/gnn_results.csv BASELINE_CSV=/path/to/baseline_res
 
 [`scripts/transform_csv_to_json.py`](scripts/transform_csv_to_json.py) needs pandas. It reads the aggregated GNN and baseline CSVs (`best_<metric>_mean` / `best_<metric>_std` over the folds). For each (dataset, model, graph construction, ratio, selection method, readout), it keeps the hyperparameter configuration with the best mean validation macro F1. The leaderboard then picks the best remaining entry per model and dataset by the "Rank Models By" metric, for GNNs and baselines alike, and draws the fold std as error bars. A pre-built file can also be copied to `public/data/results.json` directly.
 
-To publish, commit the new JSON files, then run the Deploy Website workflow (`gh workflow run deploy-website.yml`). See [Deployment](#deployment) for Cloudflare Pages.
+To publish, commit the new JSON files, then run `make deploy` (see [Deployment](#deployment)).
 
 ### JSON File Structure
 
@@ -241,4 +243,4 @@ Where:
 - **[React](https://react.dev/)** — Interactive components (islands)
 - **[Plotly.js](https://plotly.com/javascript/)** — Charts
 - **[Tailwind CSS](https://tailwindcss.com/)** — Styling
-- **[GitHub Pages](https://pages.github.com/)** — Hosting ([Cloudflare Pages](https://pages.cloudflare.com/) also supported)
+- **[GitHub Pages](https://pages.github.com/)** — Hosting

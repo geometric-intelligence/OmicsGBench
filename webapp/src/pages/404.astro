@@ -1,0 +1,21 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Logo from '../components/Logo';
+import Footer from '../components/Footer.astro';
+---
+
+<Layout title="Page not found | OmicsGBench">
+  <div class="header">
+    <Logo size={120} className="header-logo" client:load />
+    <div class="header-badge">404</div>
+    <h1>Page not found</h1>
+    <p class="header-subtitle">There is no page at this address.</p>
+
+    <a href="/" class="nav-link">
+      <span>🏆</span>
+      <span>Back to Leaderboard</span>
+    </a>
+  </div>
+
+  <Footer text="OmicsGBench" />
+</Layout>

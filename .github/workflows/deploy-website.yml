@@ -1,6 +1,6 @@
-# Builds webapp/ and publishes it to https://omicsgbench.github.io.
-# Requires the GitHub org `omicsgbench` with repo `omicsgbench.github.io`, whose deploy key
-# (write access) is stored here as the WEBSITE_DEPLOY_KEY secret. See webapp/README.md.
+# Builds webapp/ and publishes it to https://omicsgbench.github.io, like `make deploy` in webapp/.
+# Requires a deploy key with write access on omicsgbench/omicsgbench.github.io, stored here as the
+# WEBSITE_DEPLOY_KEY secret. See webapp/README.md.
 
 name: Deploy Website
 
@@ -45,7 +45,6 @@ jobs:
           external_repository: omicsgbench/omicsgbench.github.io
           publish_branch: main
           publish_dir: webapp/dist
-          force_orphan: true
           user_name: github-actions[bot]
           user_email: 41898282+github-actions[bot]@users.noreply.github.com
           full_commit_message: Deploy ${{ github.repository }}@${{ github.sha }}
