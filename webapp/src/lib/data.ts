@@ -25,8 +25,6 @@ export function getDisplayMetricValue(entry: ResultEntry, metric: DisplayMetric)
   switch (metric) {
     case 'test_f1_macro':
       return { value: entry.test_f1_macro, std: entry.test_f1_macro_std };
-    case 'train_f1_macro':
-      return { value: entry.train_f1_macro, std: entry.train_f1_macro_std };
     case 'test_f1_weighted':
       return { value: entry.test_f1_weighted, std: entry.test_f1_weighted_std };
     case 'test_accuracy':
@@ -92,9 +90,7 @@ export function computeLeaderboard(
   });
 
   aggregates.sort((a, b) => {
-    if (a.isBaseline && b.isBaseline) return b.displayValue - a.displayValue;
-    if (a.isBaseline) return 1;
-    if (b.isBaseline) return -1;
+    if (a.isBaseline !== b.isBaseline) return a.isBaseline ? 1 : -1;
     return b.rankValue - a.rankValue;
   });
 

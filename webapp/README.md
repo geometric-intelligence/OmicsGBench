@@ -160,10 +160,10 @@ make stats STATS=/path/to/stats.json
 ### Leaderboard results (`results.json`)
 
 ```bash
-make results GNN_CSV=/path/to/gnn_results.csv BASELINE_CSV=/path/to/baseline_results.csv PYTHON=/path/to/env/python
+make results CSV=/path/to/website_results.csv PYTHON=/path/to/env/python
 ```
 
-[`scripts/transform_csv_to_json.py`](scripts/transform_csv_to_json.py) needs pandas. It reads the aggregated GNN and baseline CSVs (`best_<metric>_mean` / `best_<metric>_std` over the folds). For each (dataset, model, graph construction, ratio, selection method, readout), it keeps the hyperparameter configuration with the best mean validation macro F1. The leaderboard then picks the best remaining entry per model and dataset by the "Rank Models By" metric, for GNNs and baselines alike, and draws the fold std as error bars. A pre-built file can also be copied to `public/data/results.json` directly.
+[`scripts/transform_csv_to_json.py`](scripts/transform_csv_to_json.py) needs pandas. It reads the k-fold results CSV: one row per (dataset, node selection method, node sample ratio, graph construction, readout, model) with `<split>_<metric>_mean` / `<split>_<metric>_std` over the folds, GNNs, MLP and baselines together (baselines have `graph_construction` and `readout` set to `none`). If a cell has several rows, it keeps the one with the best mean validation macro F1. Unknown models, readouts or graphs and non-finite metrics are errors. The leaderboard then picks the best entry per model and dataset by the "Rank Models By" metric, for GNNs and baselines alike, and draws the fold std as error bars. A pre-built file can also be copied to `public/data/results.json` directly.
 
 To publish, commit the new JSON files, then run `make deploy` (see [Deployment](#deployment)).
 
@@ -181,12 +181,11 @@ To publish, commit the new JSON files, then run `make deploy` (see [Deployment](
     "node_sample_ratio": 0.3,
     "method": "correlation",
     "adjacency_method": "string",
+    "n_folds": 5,
     "val_f1_macro": 0.5055,
     "val_f1_macro_std": 0.0089,
     "test_f1_macro": 0.3902,
     "test_f1_macro_std": 0.0331,
-    "train_f1_macro": 0.5572,
-    "train_f1_macro_std": 0.0128,
     "test_f1_weighted": 0.394,
     "test_f1_weighted_std": 0.0366,
     "test_accuracy": 0.392,

@@ -8,12 +8,11 @@ export interface ResultEntry {
   node_sample_ratio: number | 'full';
   method: string;
   adjacency_method?: string;
+  n_folds: number;
   val_f1_macro: number;
   val_f1_macro_std: number;
   test_f1_macro: number;
   test_f1_macro_std: number;
-  train_f1_macro: number;
-  train_f1_macro_std: number;
   test_f1_weighted: number;
   test_f1_weighted_std: number;
   test_accuracy: number;
@@ -84,4 +83,4 @@ export type Readout = 'OmicsReadOut' | 'NoReadOut';
 
 export type RankingMetric = 'val_f1_macro' | 'test_f1_macro';
 
-export type DisplayMetric = 'test_f1_macro' | 'train_f1_macro' | 'test_f1_weighted' | 'test_accuracy' | 'test_auroc';
+export type DisplayMetric = 'test_f1_macro' | 'test_f1_weighted' | 'test_accuracy' | 'test_auroc';

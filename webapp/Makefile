@@ -15,7 +15,7 @@ help:
 	@echo "  build    - Build for production from the committed public/data/*.json"
 	@echo "  preview  - Preview production build"
 	@echo "  stats    - Install a stats.json from dataset_stats_analysis.py: make stats STATS=/path/to/stats.json"
-	@echo "  results  - Build results.json from the aggregated CSVs (needs pandas): make results GNN_CSV=... BASELINE_CSV=..."
+	@echo "  results  - Build results.json from the k-fold results CSV (needs pandas): make results CSV=/path/to/results.csv"
 	@echo "  lint     - Typecheck (astro check)"
 	@echo "  clean    - Clean build artifacts"
 	@echo "  install  - Install dependencies"
@@ -35,8 +35,8 @@ stats:
 	$(PYTHON) scripts/import_stats.py "$(STATS)"
 
 results:
-	@test -n "$(GNN_CSV)" -a -n "$(BASELINE_CSV)" || { echo "usage: make results GNN_CSV=... BASELINE_CSV=..."; exit 1; }
-	$(PYTHON) scripts/transform_csv_to_json.py --gnn-csv "$(GNN_CSV)" --baseline-csv "$(BASELINE_CSV)"
+	@test -n "$(CSV)" || { echo "usage: make results CSV=/path/to/results.csv"; exit 1; }
+	$(PYTHON) scripts/transform_csv_to_json.py "$(CSV)"
 
 build:
 	$(NPM) run build

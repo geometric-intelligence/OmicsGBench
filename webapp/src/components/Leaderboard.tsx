@@ -437,15 +437,9 @@ export default function Leaderboard() {
                   </td>
                   <td className={`category-${entry.category}`}>{entry.category}</td>
                   <td className="mono-cell">
-                    {entry.isBaseline ? (
-                      <span style={{ color: '#94a3b8' }}>N/A</span>
-                    ) : (
-                      <>
-                        {(entry.rankValue * 100).toFixed(1)}%
-                        {entry.rankStd > 0 && (
-                          <span style={{ color: '#94a3b8' }}> ± {(entry.rankStd * 100).toFixed(1)}%</span>
-                        )}
-                      </>
+                    {(entry.rankValue * 100).toFixed(1)}%
+                    {entry.rankStd > 0 && (
+                      <span style={{ color: '#94a3b8' }}> ± {(entry.rankStd * 100).toFixed(1)}%</span>
                     )}
                   </td>
                   <td className="mono-cell">
