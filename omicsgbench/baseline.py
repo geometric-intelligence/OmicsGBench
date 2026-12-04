@@ -160,6 +160,9 @@ def compute_classification_metrics(
 ) -> dict[str, float]:
     """Compute classification metrics.
 
+    Precision, recall, and AUROC are macro averages, as in the GNN evaluator
+    (``TBEvaluator``), so baselines and GNNs report the same quantities.
+
     :param y_true: True labels
     :param y_pred: Predicted labels
     :param y_proba: Predicted probabilities (for ROC-AUC and PR-AUC)
@@ -167,8 +170,8 @@ def compute_classification_metrics(
     """
     metrics = {
         'accuracy': accuracy_score(y_true, y_pred),
-        'precision': precision_score(y_true, y_pred, average='weighted', zero_division=0),
-        'recall': recall_score(y_true, y_pred, average='weighted', zero_division=0),
+        'precision': precision_score(y_true, y_pred, average='macro', zero_division=0),
+        'recall': recall_score(y_true, y_pred, average='macro', zero_division=0),
         'f1_weighted': f1_score(y_true, y_pred, average='weighted', zero_division=0),
         'f1_macro': f1_score(y_true, y_pred, average='macro', zero_division=0),
         'balanced_accuracy': balanced_accuracy_score(y_true, y_pred),

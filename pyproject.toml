@@ -149,7 +149,7 @@ known-first-party = ["omicsgbench"]
 wrap-summaries = 79
 wrap-descriptions = 79
 
-[tool.ruff.pydocstyle]
+[tool.ruff.lint.pydocstyle]
 convention = "pep257"
 
 [tool.hatch.version]
