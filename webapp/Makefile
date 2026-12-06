@@ -14,8 +14,8 @@ help:
 	@echo "  dev      - Start development server"
 	@echo "  build    - Build for production from the committed public/data/*.json"
 	@echo "  preview  - Preview production build"
-	@echo "  stats    - Install a stats.json from dataset_stats_analysis.py: make stats STATS=/path/to/stats.json"
-	@echo "  results  - Build results.json from the k-fold results CSV (needs pandas): make results CSV=/path/to/results.csv"
+	@echo "  stats    - Rebuild public/data/stats.json from ../stats/*/graph_stats_comprehensive.csv (or STATS=/path/to/stats.json)"
+	@echo "  results  - Rebuild public/data/results.json from ../results/website_results_camera_ready.csv (or CSV=...; needs pandas)"
 	@echo "  lint     - Typecheck (astro check)"
 	@echo "  clean    - Clean build artifacts"
 	@echo "  install  - Install dependencies"
@@ -31,12 +31,10 @@ dev: build
 	$(NPM) run dev
 
 stats:
-	@test -n "$(STATS)" || { echo "usage: make stats STATS=/path/to/stats.json"; exit 1; }
-	$(PYTHON) scripts/import_stats.py "$(STATS)"
+	$(PYTHON) scripts/import_stats.py $(if $(STATS),"$(STATS)")
 
 results:
-	@test -n "$(CSV)" || { echo "usage: make results CSV=/path/to/results.csv"; exit 1; }
-	$(PYTHON) scripts/transform_csv_to_json.py "$(CSV)"
+	$(PYTHON) scripts/transform_csv_to_json.py $(if $(CSV),"$(CSV)")
 
 build:
 	$(NPM) run build

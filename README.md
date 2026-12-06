@@ -290,6 +290,13 @@ The sklearn baselines use the same datasets, folds, node ratios, and selectors:
 bash run_baselines.sh
 ```
 
+The resulting k-fold results are in
+[`results/website_results_camera_ready.csv`](results/website_results_camera_ready.csv): one row per
+cell (3,264 GNN and MLP studies plus 192 baseline cells), with the selected trial's validation and
+test metrics as mean and std over the five folds. The leaderboard is built from this file. Its
+baseline precision and recall columns are averaged by class support; every other metric is defined
+as in the GNN evaluator.
+
 The learnable node identity ablation reruns the best configuration of every non-SAGN study with
 the identity embedding. Each fold's exact Hydra overrides are saved in
 `runs/<study>/<run>/.hydra/overrides.yaml` under the search output directory; rerun all five folds
@@ -302,7 +309,7 @@ in `best_trials.csv` as `time_budget_hit_folds`) also stop at an epoch that depe
 
 ## Leaderboard & Dataset Explorer
 
-The leaderboard comparing all models and the dataset explorer for graph statistics across parameter combinations are at [omicsgbench.github.io](https://omicsgbench.github.io). The site's source is in [`webapp/`](webapp/); see [webapp/README.md](webapp/README.md) for setup and deployment details.
+The leaderboard comparing all models and the dataset explorer for graph statistics across parameter combinations are at [omicsgbench.github.io](https://omicsgbench.github.io). The site's source is in [`webapp/`](webapp/); see [webapp/README.md](webapp/README.md) for setup and deployment details. Its data comes from [`results/`](results/) (leaderboard) and [`stats/`](stats/) (graph statistics of the fold-0 training graphs, from `tutorials/dataset_stats_analysis.py`).
 
 ## Development
 
@@ -352,6 +359,8 @@ OmicsGBench/
 ├── configs/                    # Hydra YAML configs
 ├── scripts/                    # Utilities (download, processors, export, Optuna search)
 ├── tests/                      # Pytest suite
+├── results/                    # k-fold benchmark results (leaderboard source)
+├── stats/                      # Graph statistics per dataset (dataset explorer source)
 ├── webapp/                     # Astro/React leaderboard & explorer
 ├── tutorials/                  # Notebooks and analysis scripts
 ├── notebooks/                  # Dataset exploration notebooks

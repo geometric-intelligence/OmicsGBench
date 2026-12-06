@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Validate a stats.json from tutorials/dataset_stats_analysis.py and install it for the Explorer.
+"""Build the Explorer's stats.json from the output of tutorials/dataset_stats_analysis.py.
+
+Sources are the per-dataset CSVs the script writes (by default the committed
+stats/<dataset>/graph_stats_comprehensive.csv) or the stats.json it writes for the webapp.
 
 Browsers reject the NaN/Infinity literals Python's json module writes (homophily is undefined on
 edgeless graphs), so non-finite values become null.
@@ -9,19 +12,22 @@ num_nodes = 0. Node selection does not depend on the threshold, so those entries
 the node count of the same (dataset, ratio, method, graph) at another threshold, matching what the
 fixed generator writes.
 
-Run from webapp/ as ``make stats STATS=/path/to/stats.json``.
+Run from webapp/ as ``make stats`` or ``make stats STATS=/path/to/stats.json``.
 """
 
 from __future__ import annotations
 
 import argparse
 import collections
+import csv
 import json
 import math
 from pathlib import Path
 from typing import Any
 
-OUTPUT_PATH = Path(__file__).resolve().parent.parent / 'public' / 'data' / 'stats.json'
+REPO_ROOT = Path(__file__).resolve().parents[2]
+OUTPUT_PATH = REPO_ROOT / 'webapp' / 'public' / 'data' / 'stats.json'
+DEFAULT_SOURCES = sorted((REPO_ROOT / 'stats').glob('*/graph_stats_comprehensive.csv'))
 
 KEY_FIELDS = ('dataset', 'node_sample_ratio', 'method', 'adj_thresh', 'adjacency_method')
 METRIC_FIELDS = (
@@ -37,8 +43,39 @@ METRIC_FIELDS = (
     'diameter',
     'modularity',
 )
+STRING_FIELDS = frozenset({'dataset', 'node_sample_ratio', 'method', 'adjacency_method'})
+INT_FIELDS = frozenset({'num_nodes', 'num_edges', 'num_connected_components'})
 
 type Stats = dict[str, dict[str, Any]]
+
+
+def _parse_csv_value(field: str, value: str) -> str | int | float:
+    if field in STRING_FIELDS:
+        return value
+    return int(value) if field in INT_FIELDS else float(value)
+
+
+def load_csv(path: Path) -> Stats:
+    """Read graph_stats_comprehensive.csv, keyed like the script's stats.json."""
+    with open(path, newline='') as f:
+        rows = list(csv.DictReader(f))
+    return {
+        '|'.join(row[f] for f in KEY_FIELDS): {f: _parse_csv_value(f, v) for f, v in row.items()}
+        for row in rows
+    }
+
+
+def load(sources: list[Path]) -> Stats:
+    stats: Stats = {}
+    for source in sources:
+        loaded = load_csv(source) if source.suffix == '.csv' else json.loads(source.read_text())
+        duplicates = stats.keys() & loaded.keys()
+        if duplicates:
+            raise ValueError(
+                f'{source}: keys already read from another source: {sorted(duplicates)[:3]}'
+            )
+        stats |= loaded
+    return stats
 
 
 def _finite_or_none(value: Any) -> Any:
@@ -61,7 +98,13 @@ def sanitize(stats: Stats) -> tuple[Stats, collections.Counter[str]]:
             entry['adjacency_method'],
         ) or float(threshold) != float(entry['adj_thresh']):
             raise ValueError(f'{key}: key does not match the entry fields')
-        clean = {field: _finite_or_none(value) for field, value in entry.items()}
+        # Fixed field order, so CSV and JSON sources produce the same file.
+        fields = (
+            *METRIC_FIELDS,
+            *KEY_FIELDS,
+            *(f for f in entry if f not in METRIC_FIELDS + KEY_FIELDS),
+        )
+        clean = {field: _finite_or_none(entry[field]) for field in fields}
         nulls.update(f for f in METRIC_FIELDS if clean[f] is None and entry[f] is not None)
         sanitized[key] = clean
     return sanitized, nulls
@@ -114,12 +157,19 @@ def main() -> int:
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
     parser.add_argument(
-        'source', type=Path, help='stats.json written by dataset_stats_analysis.py'
+        'sources',
+        type=Path,
+        nargs='*',
+        default=DEFAULT_SOURCES,
+        help='graph_stats_comprehensive.csv files or a stats.json from dataset_stats_analysis.py '
+        '(default: stats/*/graph_stats_comprehensive.csv)',
     )
     parser.add_argument('--output', type=Path, default=OUTPUT_PATH)
     args = parser.parse_args()
+    if not args.sources:
+        parser.error('no sources given and no stats/*/graph_stats_comprehensive.csv found')
 
-    stats, nulls = sanitize(json.loads(args.source.read_text()))
+    stats, nulls = sanitize(load(args.sources))
     rebuilt = backfill_edgeless(stats)
 
     args.output.parent.mkdir(parents=True, exist_ok=True)

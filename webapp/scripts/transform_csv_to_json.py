@@ -7,7 +7,8 @@ readout, model) cell: the selected hyperparameter configuration's <split>_<metri
 their graph_construction and readout are 'none'. If a cell has several rows, the one with the best
 mean validation macro F1 is kept.
 
-Run from webapp/ as ``make results CSV=/path/to/website_results.csv``.
+Run from webapp/ as ``make results`` (the committed results/website_results_camera_ready.csv) or
+``make results CSV=/path/to/website_results.csv``.
 """
 
 from __future__ import annotations
@@ -21,7 +22,9 @@ from typing import Final
 
 import pandas as pd
 
-OUTPUT_PATH: Final = Path(__file__).resolve().parent.parent / 'public' / 'data' / 'results.json'
+REPO_ROOT: Final = Path(__file__).resolve().parents[2]
+DEFAULT_CSV: Final = REPO_ROOT / 'results' / 'website_results_camera_ready.csv'
+OUTPUT_PATH: Final = REPO_ROOT / 'webapp' / 'public' / 'data' / 'results.json'
 
 MODEL_NAMES: Final[dict[str, str]] = {
     'gatv4': 'MLA-GNN',
@@ -51,8 +54,8 @@ CELL_COLUMNS: Final = (
     'readout',
     'model',
 )
-# Precision and recall are left out: the sklearn baselines average them by class support, the GNN
-# evaluator does not, so they are not comparable across model families.
+# Precision and recall are left out: the camera-ready baseline rows average them by class support,
+# the GNN evaluator macro-averages them, so they are not comparable across model families.
 METRICS: Final = (
     'val_f1_macro',
     'test_f1_macro',
@@ -127,7 +130,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
-    parser.add_argument('csv', type=Path, help='k-fold results CSV, one row per leaderboard cell')
+    parser.add_argument(
+        'csv',
+        type=Path,
+        nargs='?',
+        default=DEFAULT_CSV,
+        help='k-fold results CSV, one row per leaderboard cell (default: %(default)s)',
+    )
     parser.add_argument('--output', type=Path, default=OUTPUT_PATH)
     args = parser.parse_args()
 
