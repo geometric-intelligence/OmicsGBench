@@ -36,6 +36,8 @@ FOLD = 0
 TRAINING_SEED = 42
 # Kept apart from the training cache because per-combination caches are deleted after use.
 CACHE_ROOT = osp.join(osp.dirname(osp.dirname(osp.abspath(__file__))), 'data', 'omics_stats')
+# Committed per-dataset CSVs; webapp/scripts/import_stats.py builds the Explorer's stats.json from them.
+STATS_DIR = osp.join(osp.dirname(osp.dirname(osp.abspath(__file__))), 'stats')
 
 SPECIES_BY_DATASET = {
     'tuberculosis': 83332,  # M. tuberculosis (STRING adjacency)
@@ -638,7 +640,7 @@ def main():
         all_datasets_stats.extend(all_stats)
 
         # Save to CSV
-        output_file = f'./stats/{dataset_name}/graph_stats_comprehensive.csv'
+        output_file = osp.join(STATS_DIR, dataset_name, 'graph_stats_comprehensive.csv')
         save_stats_to_csv(all_stats, output_file)
 
         # Create plots (unless skipped)
@@ -652,7 +654,7 @@ def main():
     save_stats_to_json_for_webapp(all_datasets_stats, webapp_json_path)
 
     print('\nAnalysis complete!')
-    print('Check the ./stats/ and ./plots/ directories for results.')
+    print(f'Check {STATS_DIR} and the ./plots/ directory for results.')
 
     # Print summary statistics
     total_combinations = (
