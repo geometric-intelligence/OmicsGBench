@@ -1,5 +1,6 @@
 """Tests for the canonical fold-0 dataset statistics configuration."""
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -112,3 +113,40 @@ def test_graph_stats_exclude_pipeline_self_loops() -> None:
     assert stats['clustering_coefficient'] == 0.0
     assert stats['diameter'] == 2.0
     assert stats['homophily'] == pytest.approx(0.0)
+
+
+def test_graph_stats_on_graph_with_only_self_loops() -> None:
+    # High thresholds leave only the pipeline's self-loops: every node is its own component.
+    edges = [(0, 0), (1, 1), (2, 2)]
+    dataset = _FakeDataset(torch.tensor(edges).t(), num_nodes=3)
+
+    stats = dataset_stats_analysis.get_graph_stats(dataset, node_profiles=PROFILES[:3])
+
+    assert stats['num_nodes'] == 3
+    assert stats['num_edges'] == 0
+    assert stats['num_connected_components'] == 3
+    assert stats['largest_cc_ratio_pct'] == pytest.approx(100 / 3)
+    assert stats['clustering_coefficient'] == 0.0
+    assert stats['diameter'] == 0.0
+    assert stats['modularity'] == 0.0
+    assert np.isnan(stats['homophily'])
+
+
+def test_webapp_json_writes_non_finite_stats_as_null(tmp_path: Path) -> None:
+    stats = {
+        'dataset': 'brca',
+        'node_sample_ratio': 0.3,
+        'method': 'variance',
+        'adj_thresh': 0.9,
+        'adjacency_method': 'wgcna',
+        'num_nodes': 3,
+        'num_edges': 0,
+        'homophily': float('nan'),
+        'diameter': float('inf'),
+    }
+    output = tmp_path / 'stats.json'
+
+    dataset_stats_analysis.save_stats_to_json_for_webapp([stats], str(output))
+
+    entry = json.loads(output.read_text())['brca|0.3|variance|0.9|wgcna']
+    assert entry == {**stats, 'homophily': None, 'diameter': None}

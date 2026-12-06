@@ -1,19 +1,32 @@
 #!/usr/bin/env python3
-"""Transform aggregated CSV files to results.json for the webapp leaderboard.
+"""Build the leaderboard's results.json from the k-fold results CSV.
 
-Reads both the GNN results CSV and the baseline CSV, merges them, and for each (data_name,
-model_name, adjacency_method, node_sample_ratio, sampling_method, readout_name) combination selects
-the hyperparameter config with the best best_val_f1_macro_mean.
+Each CSV row is one (dataset, node selection method, node sample ratio, graph construction,
+readout, model) cell: the selected hyperparameter configuration's <split>_<metric>_mean and
+<split>_<metric>_std over the folds. Baselines (SVM, Elastic Net) use no graph and no readout, so
+their graph_construction and readout are 'none'. If a cell has several rows, the one with the best
+mean validation macro F1 is kept.
+
+Run from webapp/ as ``make results`` (the committed results/website_results_camera_ready.csv) or
+``make results CSV=/path/to/website_results.csv``.
 """
 
 from __future__ import annotations
 
+import argparse
+import collections
 import json
+import math
 from pathlib import Path
+from typing import Final
 
 import pandas as pd
 
-MODEL_NAME_MAP: dict[str, str] = {
+REPO_ROOT: Final = Path(__file__).resolve().parents[2]
+DEFAULT_CSV: Final = REPO_ROOT / 'results' / 'website_results_camera_ready.csv'
+OUTPUT_PATH: Final = REPO_ROOT / 'webapp' / 'public' / 'data' / 'results.json'
+
+MODEL_NAMES: Final[dict[str, str]] = {
     'gatv4': 'MLA-GNN',
     'gatv2': 'GATv2',
     'gcn': 'GCN',
@@ -24,145 +37,124 @@ MODEL_NAME_MAP: dict[str, str] = {
     'chebnet': 'ChebNet',
     'gps': 'GPS',
     'elastic_net': 'ElasticNet',
-    'svm': 'SVM',
+    'calibrated_svm': 'SVM',
 }
+READOUTS: Final[dict[str, str]] = {
+    'omics_readout': 'OmicsReadOut',
+    'no_readout': 'NoReadOut',
+    'none': 'baseline',
+}
+GRAPHS: Final[dict[str, str]] = {'string': 'string', 'wgcna': 'wgcna', 'none': 'baseline'}
 
-GROUP_COLS = [
-    'data_name',
-    'model_name',
-    'adjacency_method',
+CELL_COLUMNS: Final = (
+    'dataset',
+    'node_selection_method',
     'node_sample_ratio',
-    'sampling_method',
-    'readout_name',
-]
+    'graph_construction',
+    'readout',
+    'model',
+)
+# Precision and recall are left out: the camera-ready baseline rows average them by class support,
+# the GNN evaluator macro-averages them, so they are not comparable across model families.
+METRICS: Final = (
+    'val_f1_macro',
+    'test_f1_macro',
+    'test_f1_weighted',
+    'test_accuracy',
+    'test_auroc',
+)
 
-METRIC_PAIRS: list[tuple[str, str, str]] = [
-    ('best_val_f1_macro_mean', 'best_val_f1_macro_std', 'val_f1_macro'),
-    ('best_test_f1_macro_mean', 'best_test_f1_macro_std', 'test_f1_macro'),
-    ('best_train_f1_macro_mean', 'best_train_f1_macro_std', 'train_f1_macro'),
-    ('best_test_f1_weighted_mean', 'best_test_f1_weighted_std', 'test_f1_weighted'),
-    ('best_test_accuracy_mean', 'best_test_accuracy_std', 'test_accuracy'),
-    ('best_test_auroc_mean', 'best_test_auroc_std', 'test_auroc'),
-]
-
-
-def safe_float(val: object, default: float = 0.0) -> float:
-    try:
-        v = float(val)  # type: ignore[arg-type]
-        return default if pd.isna(v) else v
-    except (ValueError, TypeError):
-        return default
+type Entry = dict[str, str | float | int]
 
 
-def load_and_prepare_baseline(csv_path: Path) -> pd.DataFrame:
-    """Load the baseline CSV and add missing columns to match GNN schema."""
-    df = pd.read_csv(csv_path)
-    df['adjacency_method'] = 'baseline'
-    df['readout_name'] = 'baseline'
-    df['node_sample_ratio'] = df['node_sample_ratio'].replace('full', '1.0')
-    df['node_sample_ratio'] = df['node_sample_ratio'].astype(float)
-    print(f'Loaded {len(df)} baseline rows from {csv_path}')
-    return df
+def ratio_key(value: object) -> str:
+    """'full' (every feature) stays distinct from 1.0 (as many features as training samples)."""
+    return 'full' if str(value) == 'full' else str(float(value))  # type: ignore[arg-type]
 
 
-def load_and_prepare_gnn(csv_path: Path) -> pd.DataFrame:
-    """Load the GNN results CSV."""
-    df = pd.read_csv(csv_path)
-    df['node_sample_ratio'] = pd.to_numeric(df['node_sample_ratio'], errors='coerce')
-    print(f'Loaded {len(df)} GNN rows from {csv_path}')
-    return df
+def load(csv_path: Path) -> pd.DataFrame:
+    df = pd.read_csv(csv_path, keep_default_na=False, na_values=[''])
+    missing = [
+        c
+        for c in (
+            *CELL_COLUMNS,
+            'n_folds',
+            *(f'{m}_{s}' for m in METRICS for s in ('mean', 'std')),
+        )
+        if c not in df.columns
+    ]
+    if missing:
+        raise ValueError(f'{csv_path}: missing columns {missing}')
+    for column, known in (
+        ('model', MODEL_NAMES),
+        ('readout', READOUTS),
+        ('graph_construction', GRAPHS),
+    ):
+        unknown = sorted(set(df[column]) - known.keys())
+        if unknown:
+            raise ValueError(f'{csv_path}: unknown {column} values {unknown}')
+    df['node_sample_ratio'] = df['node_sample_ratio'].map(ratio_key)
+    best = df.loc[df.groupby(list(CELL_COLUMNS))['val_f1_macro_mean'].idxmax()]
+    print(f'Loaded {len(df)} rows from {csv_path}, {len(best)} cells')
+    return best
 
 
-def transform_to_json(df: pd.DataFrame, output_path: Path) -> dict:
-    """Select best configs and write JSON."""
-    print(f'  Datasets: {sorted(df["data_name"].unique())}')
-    print(f'  Models: {sorted(df["model_name"].unique())}')
+def to_entry(row: pd.Series) -> tuple[str, Entry]:
+    model = MODEL_NAMES[row['model']]
+    readout = READOUTS[row['readout']]
+    graph = GRAPHS[row['graph_construction']]
+    ratio: str = row['node_sample_ratio']
 
-    idx_best = df.groupby(GROUP_COLS)['best_val_f1_macro_mean'].idxmax()
-    best = df.loc[idx_best].copy()
-    print(f'  Best configs selected: {len(best)}')
-
-    results: dict[str, dict] = {}
-
-    for _, row in best.iterrows():
-        dataset = row['data_name']
-        model_csv = row['model_name']
-        model = MODEL_NAME_MAP.get(model_csv, model_csv)
-        method = row['sampling_method']
-        readout = row['readout_name']
-        ratio = row['node_sample_ratio']
-        adj_method = row['adjacency_method']
-
-        graph_config = f'{dataset}|{ratio}|{method}|{readout}'
-        if adj_method and adj_method != 'baseline':
-            graph_config += f'|{adj_method}'
-        key = f'{graph_config}|{model}'
-
-        entry: dict[str, object] = {
-            'graph_config': graph_config,
-            'model': model,
-            'dataset': dataset,
-            'readout': readout,
-            'node_sample_ratio': safe_float(ratio),
-            'method': method,
-            'adjacency_method': adj_method if adj_method else 'baseline',
-        }
-
-        for csv_mean, csv_std, out_name in METRIC_PAIRS:
-            entry[out_name] = safe_float(row.get(csv_mean))
-            entry[f'{out_name}_std'] = safe_float(row.get(csv_std))
-
-        results[key] = entry
-
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(output_path, 'w') as f:
-        json.dump(results, f, indent=2)
-        f.write('\n')
-
-    n_baselines = sum(1 for e in results.values() if e['readout'] == 'baseline')
-    print(f'Wrote {len(results)} entries to {output_path}')
-    print(f'  - GNN entries: {len(results) - n_baselines}')
-    print(f'  - Baseline entries: {n_baselines}')
-    print(f'  - Models: {sorted({e["model"] for e in results.values()})}')
-    print(f'  - Datasets: {sorted({e["dataset"] for e in results.values()})}')
-
-    return results
+    graph_config = f'{row["dataset"]}|{ratio}|{row["node_selection_method"]}|{readout}'
+    if graph != 'baseline':
+        graph_config += f'|{graph}'
+    entry: Entry = {
+        'graph_config': graph_config,
+        'model': model,
+        'dataset': row['dataset'],
+        'readout': readout,
+        'node_sample_ratio': ratio if ratio == 'full' else float(ratio),
+        'method': row['node_selection_method'],
+        'adjacency_method': graph,
+        'n_folds': int(row['n_folds']),
+    }
+    for metric in METRICS:
+        mean, std = float(row[f'{metric}_mean']), float(row[f'{metric}_std'])
+        if not (math.isfinite(mean) and math.isfinite(std)):
+            raise ValueError(f'{graph_config}|{model}: non-finite {metric} ({mean} ± {std})')
+        entry[metric], entry[f'{metric}_std'] = mean, std
+    return f'{graph_config}|{model}', entry
 
 
 def main() -> int:
-    script_dir = Path(__file__).parent
-    webapp_dir = script_dir.parent
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawTextHelpFormatter
+    )
+    parser.add_argument(
+        'csv',
+        type=Path,
+        nargs='?',
+        default=DEFAULT_CSV,
+        help='k-fold results CSV, one row per leaderboard cell (default: %(default)s)',
+    )
+    parser.add_argument('--output', type=Path, default=OUTPUT_PATH)
+    args = parser.parse_args()
 
-    gnn_csv = webapp_dir / 'aggregated_final_results_neurips.csv'
-    baseline_csv = webapp_dir / 'baseline_aggregated_gnn_features_neurips.csv'
-    output_path = webapp_dir / 'public' / 'data' / 'results.json'
+    results = dict(to_entry(row) for _, row in load(args.csv).iterrows())
 
-    if not gnn_csv.exists():
-        print(f'Error: GNN CSV not found at {gnn_csv}')
-        return 1
-    if not baseline_csv.exists():
-        print(f'Error: Baseline CSV not found at {baseline_csv}')
-        return 1
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    with open(args.output, 'w') as f:
+        json.dump(results, f, indent=2, allow_nan=False)
+        f.write('\n')
 
-    df_gnn = load_and_prepare_gnn(gnn_csv)
-    df_baseline = load_and_prepare_baseline(baseline_csv)
-
-    # Align columns before concat — baseline CSV may lack _bucket_key etc.
-    common_cols = list(GROUP_COLS)
-    metric_cols = []
-    for csv_mean, csv_std, _ in METRIC_PAIRS:
-        metric_cols.extend([csv_mean, csv_std])
-    keep_cols = common_cols + ['n_runs_seeds'] + metric_cols
-
-    df_gnn_slim = df_gnn[[c for c in keep_cols if c in df_gnn.columns]].copy()
-    df_baseline_slim = df_baseline[[c for c in keep_cols if c in df_baseline.columns]].copy()
-
-    df = pd.concat([df_gnn_slim, df_baseline_slim], ignore_index=True)
-    print(f'\nMerged: {len(df)} total rows')
-
-    transform_to_json(df, output_path)
+    cells = collections.Counter((e['dataset'], e['readout']) for e in results.values())
+    print(f'Wrote {len(results)} entries to {args.output}')
+    for (dataset, readout), count in sorted(cells.items()):
+        print(f'  {dataset:<14} {readout:<13} {count}')
+    print(f'  folds: {sorted({e["n_folds"] for e in results.values()})}')
+    print(f'  models: {sorted({e["model"] for e in results.values()})}')
     return 0
 
 
 if __name__ == '__main__':
-    exit(main())
+    raise SystemExit(main())

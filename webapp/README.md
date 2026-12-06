@@ -1,6 +1,6 @@
-# OgBench Webapp
+# OmicsGBench Webapp
 
-Static website for the OgBench (Omics Graph Benchmark) leaderboard and dataset explorer. Built with Astro, React, and Plotly.js.
+Static website for the OmicsGBench leaderboard and dataset explorer, served at [omicsgbench.github.io](https://omicsgbench.github.io). Built with Astro, React, and Plotly.js.
 
 ## Architecture
 
@@ -18,10 +18,12 @@ webapp/
 │   │   ├── Explorer.tsx      # React: sliders, 9-chart grid
 │   │   ├── Logo.tsx          # React: SVG logo
 │   │   ├── Header.astro      # Astro: page header
+│   │   ├── Citation.astro    # Astro: paper links + BibTeX with copy button
 │   │   └── Footer.astro      # Astro: page footer
 │   ├── lib/               # Utilities
 │   │   ├── types.ts       # TypeScript interfaces
 │   │   ├── constants.ts   # Datasets, models, colors
+│   │   ├── paper.ts       # Paper metadata, links, BibTeX (citation block + meta tags)
 │   │   └── data.ts        # Data processing functions
 │   ├── layouts/
 │   │   └── Layout.astro   # Base HTML layout
@@ -38,6 +40,8 @@ webapp/
 4. **Charts**: Plotly.js renders interactive visualizations
 
 The site is fully static — no server required. All interactivity runs in the browser.
+
+Every page ends with the citation block, and `Layout.astro` emits Google Scholar `citation_*`, Open Graph, and canonical-URL tags. All of them read `src/lib/paper.ts`, so update the paper metadata there.
 
 ## Development
 
@@ -64,62 +68,58 @@ make preview
 
 ## Deployment
 
-Deploy to Cloudflare Pages:
+The site is served by GitHub Pages at <https://omicsgbench.github.io>. It's a root-level site (`site: 'https://omicsgbench.github.io'` in `astro.config.mjs`, no `base`), so the build output lives on the `main` branch of [`omicsgbench/omicsgbench.github.io`](https://github.com/omicsgbench/omicsgbench.github.io). That repo holds only built files; the source stays here.
+
+### From your machine
+
+Clone the Pages repo next to this one, then deploy:
 
 ```bash
+git clone https://github.com/omicsgbench/omicsgbench.github.io.git ../../omicsgbench.github.io  # once
 make deploy
 ```
 
-This runs `wrangler pages deploy dist/ --project-name ogbench`.
+`make deploy` typechecks, builds, replaces everything in the clone except `.git` with `dist/`, commits as `Deploy OmicsGBench@<sha>` (with a `-dirty` suffix for uncommitted changes), and pushes to `main`. Pass `PAGES_REPO=/path/to/clone` to use a clone somewhere else. The site updates a minute or two after the push.
 
-### Manual Deployment
+You need push access to `omicsgbench/omicsgbench.github.io`: sign in as `omicsgbench`, or have that account add you under Settings → Collaborators. If <https://omicsgbench.github.io> doesn't come up after the first push, the `omicsgbench` account has to set Settings → Pages → Source to "Deploy from a branch", `main`, `/ (root)`.
 
-The `dist/` directory contains all static files. Deploy to any static host:
+### From GitHub Actions
 
-- **Cloudflare Pages**: `npx wrangler pages deploy dist/`
-- **Vercel**: `vercel deploy dist/`
-- **Netlify**: drag & drop `dist/` folder
-- **GitHub Pages**: copy `dist/` contents to repo
-- **Any web server**: serve `dist/` as static files
+The [Deploy Website](../.github/workflows/deploy-website.yml) workflow does the same from CI when triggered manually (`gh workflow run deploy-website.yml`). It needs a deploy key:
+
+1. Generate a key pair: `ssh-keygen -t ed25519 -N "" -C omicsgbench-website -f deploy_key`.
+2. In `omicsgbench/omicsgbench.github.io` → Settings → Deploy keys, add `deploy_key.pub` with **write access**.
+3. In `geometric-intelligence/OmicsGBench` → Settings → Secrets and variables → Actions, add the private key `deploy_key` as `WEBSITE_DEPLOY_KEY`.
+
+### Other hosts
+
+The `dist/` directory contains all static files and can be served from any static host (Vercel, Netlify, any web server). Pages and data are referenced with root-absolute paths (`/explorer`, `/data/*.json`), so serve the site from the root of a domain. Serving it under a subpath also requires setting `base` in `astro.config.mjs`.
 
 ## Updating Data
 
-### Building stats.json from existing CSVs
+`make build` never regenerates data: builds and deploys always use the committed `public/data/*.json`. Both files are generated from committed sources at the repo root:
 
-If you already have the graph-statistics CSV files (e.g. from a previous run of `dataset_stats_analysis.py` or from the repo), you can regenerate `public/data/stats.json` without PyTorch:
+| Site file                  | Source                                          | Rebuild        |
+| -------------------------- | ----------------------------------------------- | -------------- |
+| `public/data/stats.json`   | `stats/<dataset>/graph_stats_comprehensive.csv` | `make stats`   |
+| `public/data/results.json` | `results/website_results_camera_ready.csv`      | `make results` |
 
-```bash
-# From repo root
-python webapp/scripts/build_stats_from_csv.py
-```
+The Explorer and Leaderboard derive their datasets, ratios, thresholds, and readouts from those files, so new values show up without code changes.
 
-This reads every `stats/<dataset>/graph_stats_comprehensive.csv` in the repo root (one file per dataset, both `string` and `wgcna` rows) and writes `webapp/public/data/stats.json`. `make build` runs it automatically. Run it after updating any of those CSVs or when setting up the webapp on a fresh clone so the Dataset Explorer has data. The Explorer’s Sample-to-Node Ratio and Adjacency Threshold sliders only show values that exist in the generated stats. `full` (all features) is kept as its own ratio value; it is a different graph from `1.0`.
+### Graph statistics (`stats.json`)
 
-### Regenerating Graph Statistics (full pipeline)
-
-The `tutorials/dataset_stats_analysis.py` script computes graph statistics for all parameter combinations and outputs both the CSVs and `stats.json` for the webapp.
+The `tutorials/dataset_stats_analysis.py` script computes graph statistics for all parameter combinations. It writes one CSV per dataset to `stats/<dataset>/graph_stats_comprehensive.csv` at the repo root, wherever it is run from, plus a `stats.json` with every dataset. Graphs are the fold-0 training graphs of the 5-fold rotation (see the script docstring).
 
 **Prerequisites:**
 
-The script requires the full `ogbench` environment with PyTorch:
-
-```bash
-# Install PyTorch (see https://pytorch.org for platform-specific instructions)
-pip install torch
-
-# Install other dependencies
-pip install torch-geometric networkx numpy pandas scikit-learn huggingface_hub joblib omegaconf
-
-# Install ogbench package (from repo root)
-pip install -e .
-```
+The script needs the full `omicsgbench` Python environment with PyTorch. Set it up as described under Installation in the [main README](../README.md#installation).
 
 **Run the script:**
 
 ```bash
-cd tutorials
 # Generate stats for both graph construction methods (PPI + co-expression)
-python dataset_stats_analysis.py --adjacency-method string wgcna
+python tutorials/dataset_stats_analysis.py --adjacency-method string wgcna
+cd webapp && make stats
 ```
 
 **Note:** If the environment is not properly set up, some selection methods (like `distance_correlation`) may not have data available in the webapp.
@@ -128,21 +128,20 @@ This will:
 
 1. Load datasets using the HFOmicsDataset loader
 2. Compute graph statistics for all parameter combinations
-3. Save results to both CSV files (in `./stats/`) and JSON for the webapp (`webapp/public/data/stats.json`)
+3. Save one CSV per dataset to `stats/` and a `stats.json` to `webapp/public/data/`
+4. `make stats` then rebuilds `public/data/stats.json` from the CSVs in its canonical form
 
 **Parameters computed:**
 
 | Parameter            | Values                                                                    |
 | -------------------- | ------------------------------------------------------------------------- |
-| Datasets             | `motrpac`, `addneuromed`, `parkinsons`, `brca`, `tuberculosis`, `smoking` |
-| Sample-to-node ratio | `full`, `1.0`, `0.5`, `0.3` (`n_nodes = n_train / ratio`; `full` = all)   |
+| Datasets             | `motrpac`, `tuberculosis`, `parkinsons`, `addneuromed`, `smoking`, `brca` |
+| Node sample ratios   | `full`, `1.0`, `0.5`, `0.3` (`n_nodes = n_train / ratio`; `full` = all)   |
 | Selection methods    | `variance`, `correlation`, `distance_correlation`, `random`               |
 | Adjacency thresholds | 10 values from 0.0 to 1.0                                                 |
 | Graph construction   | `string` (PPI Network), `wgcna` (Co-expression)                           |
 
-Graphs are the fold-0 training graphs of the 5-fold rotation (see the script docstring).
-
-**Metrics computed per graph:**
+**Metrics computed per graph** (self-loops removed; LCC = largest connected component):
 
 - `num_nodes` — Number of nodes (features)
 - `num_edges` — Number of edges
@@ -150,32 +149,60 @@ Graphs are the fold-0 training graphs of the 5-fold rotation (see the script doc
 - `avg_degree` — Average node degree
 - `degree_std` — Standard deviation of degrees
 - `num_connected_components` — Number of connected components
-- `largest_cc_ratio_pct` — Largest connected component / total nodes (%)
-- `clustering_coefficient` — Approximate average clustering coefficient of the largest connected component
-- `diameter` — Approximate (2-sweep) diameter of the largest connected component
-- `modularity` — Louvain modularity of the largest connected component
-- `homophily` — Mean cosine similarity of train-averaged node features along edges
+- `largest_cc_ratio_pct` — LCC size / total nodes (%)
+- `homophily` — Feature homophily: mean Pearson correlation, over edges, of the two endpoints' training-sample profiles (`null` on edgeless graphs)
+- `clustering_coefficient` — Average clustering of the LCC (10,000-sample estimate)
+- `diameter` — Diameter of the LCC (2-sweep lower bound)
+- `modularity` — Louvain modularity of the LCC
 
 **Expected runtime:** Varies based on number of parallel jobs and dataset sizes.
 
+**Installing stats computed elsewhere** (e.g. on a cluster): copy the CSVs into `stats/<dataset>/` and run `make stats`, or install the run's `stats.json` directly:
+
+```bash
+make stats STATS=/path/to/stats.json
+```
+
+[`scripts/import_stats.py`](scripts/import_stats.py) reads the CSVs or a `stats.json`, checks that every key matches its entry's fields, and writes `NaN`/`Infinity` as `null`, which browsers' `JSON.parse` would otherwise reject. Both inputs give the same file. Files from runs with NetworkX < 3.7 have all-zero entries (`num_nodes: 0`) for every edgeless graph, because modularity divided by zero. The importer rebuilds those from the node count at the other thresholds, matching what the current script writes. When installing a `stats.json`, also update the CSVs in `stats/` so the two stay in sync.
+
+### Leaderboard results (`results.json`)
+
+```bash
+make results PYTHON=/path/to/env/python                 # results/website_results_camera_ready.csv
+make results CSV=/path/to/website_results.csv PYTHON=...  # another export
+```
+
+[`scripts/transform_csv_to_json.py`](scripts/transform_csv_to_json.py) needs pandas. It reads the k-fold results CSV: one row per (dataset, node selection method, node sample ratio, graph construction, readout, model) with `<split>_<metric>_mean` / `<split>_<metric>_std` over the folds, GNNs, MLP and baselines together (baselines have `graph_construction` and `readout` set to `none`). If a cell has several rows, it keeps the one with the best mean validation macro F1. Unknown models, readouts or graphs and non-finite metrics are errors. The leaderboard then picks the best entry per model and dataset by the "Rank Models By" metric, for GNNs and baselines alike, and draws the fold std as error bars. A pre-built file can also be copied to `public/data/results.json` directly.
+
+The leaderboard leaves out the CSV's precision and recall columns: for the camera-ready baselines they are averaged by class support, while the GNN evaluator macro-averages them. `omicsgbench/baseline.py` now macro-averages them too, so later exports can include them.
+
+To publish, commit the new JSON files, then run `make deploy` (see [Deployment](#deployment)).
+
 ### JSON File Structure
 
-**`public/data/results.json`** — Benchmark results:
+**`public/data/results.json`** — Benchmark results, mean and std over the folds:
 
 ```json
 {
-  "motrpac|0.5|variance|NoReadOut|string|SVM": {
-    "graph_config": "motrpac|0.5|variance|NoReadOut|string",
-    "model": "SVM",
-    "dataset": "motrpac",
+  "addneuromed|0.3|correlation|NoReadOut|string|ChebNet": {
+    "graph_config": "addneuromed|0.3|correlation|NoReadOut|string",
+    "model": "ChebNet",
+    "dataset": "addneuromed",
+    "readout": "NoReadOut",
+    "node_sample_ratio": 0.3,
+    "method": "correlation",
     "adjacency_method": "string",
-    "test_accuracy": 0.8549,
-    "f1_macro": 0.8159,
-    "f1_weighted": 0.8198,
-    "precision_macro": 0.8121,
-    "recall_macro": 0.7921,
-    "runtime_seconds": 5.46,
-    "epochs": 1
+    "n_folds": 5,
+    "val_f1_macro": 0.4466,
+    "val_f1_macro_std": 0.0143,
+    "test_f1_macro": 0.3699,
+    "test_f1_macro_std": 0.0497,
+    "test_f1_weighted": 0.3774,
+    "test_f1_weighted_std": 0.05,
+    "test_accuracy": 0.3812,
+    "test_accuracy_std": 0.0466,
+    "test_auroc": 0.5356,
+    "test_auroc_std": 0.0319
   }
 }
 ```
@@ -184,53 +211,41 @@ Graphs are the fold-0 training graphs of the 5-fold rotation (see the script doc
 
 ```json
 {
-  "motrpac|0.5|variance|0.02|string": {
-    "num_nodes": 914,
-    "num_edges": 135087,
-    "density_pct": 32.37,
-    "avg_degree": 295.59,
-    "degree_std": 240.65,
-    "num_connected_components": 172,
-    "largest_cc_ratio_pct": 77.68,
-    "clustering_coefficient": 0.72,
-    "diameter": 6.0,
+  "motrpac|0.5|variance|0.44|string": {
+    "num_nodes": 784,
+    "num_edges": 6889,
+    "avg_degree": 17.57,
+    "density_pct": 2.24,
+    "largest_cc_ratio_pct": 91.33,
+    "num_connected_components": 66,
+    "degree_std": 22.85,
+    "homophily": 0.43,
+    "clustering_coefficient": 0.38,
+    "diameter": 8.0,
     "modularity": 0.41,
-    "homophily": 0.03,
     "dataset": "motrpac",
+    "node_sample_ratio": "0.5",
+    "method": "variance",
+    "adj_thresh": 0.44,
     "adjacency_method": "string"
   }
 }
 ```
 
-### How to Update
-
-1. **Replace or regenerate the JSON files** in `public/data/`:
-
-   - For **stats.json** (Dataset Explorer): run `python webapp/scripts/build_stats_from_csv.py` from the repo root if you have the graph-statistics CSVs (see [Building stats.json from existing CSVs](#building-statsjson-from-existing-csvs)), or copy a pre-built file: `cp /path/to/new/stats.json public/data/stats.json`
-   - For **results.json** (Leaderboard): `cp /path/to/new/results.json public/data/results.json`
-
-2. **Rebuild and deploy**:
-
-   ```bash
-   make deploy
-   ```
-
 ### Key Format
 
-Results key: `{dataset}|{ratio}|{method}|{readout}|{adjacency_method}|{model}`
+Results key: `{dataset}|{ratio}|{method}|{readout}|{adjacency_method}|{model}`, or `{dataset}|{ratio}|{method}|baseline|{model}` for baselines, which use no graph
 Stats key: `{dataset}|{ratio}|{method}|{threshold}|{adjacency_method}`
 
 Where:
 
-- `dataset`: `motrpac`, `addneuromed`, `parkinsons`, `brca`, `tuberculosis`, or `smoking` (results.json currently covers the first four)
-- `ratio`: sample-to-node ratio (`full`, `1`, `0.5`, `0.3` — numeric values use JS number formatting, so `1.0` is written `1`)
+- `dataset`: `motrpac`, `addneuromed`, `parkinsons`, `brca`, `tuberculosis`, or `smoking`
+- `ratio`: node sample ratio n_train / p. Results use `1.0`, `0.8`, `0.5`, `0.3`; stats use `full` (every feature), `1.0`, `0.5`, `0.3`
 - `method`: `variance`, `correlation`, `distance_correlation`, or `random`
 - `threshold`: adjacency threshold (0.0–1.0)
-- `readout`: `NoReadOut`, `OmicsReadOut`, or `baseline`
+- `readout`: `OmicsReadOut` (MLP readout), `NoReadOut` (mean pooling), or `baseline`
 - `adjacency_method`: `string` (PPI Network) or `wgcna` (Co-expression)
-- `model`: `SVM`, `ElasticNet`, `MLP`, `GATv4`, `GATv2`, `GIN`, `GCN`, `GraphSAGE`, `SAGN`, `Random`
-
-The `adjacency_method` segment is optional for backward compatibility — keys without it are treated as having a single graph construction method.
+- `model`: `SVM`, `ElasticNet`, `MLP`, `MLA-GNN` (the `gatv4` config), `GATv2`, `GIN`, `GCN`, `GraphSAGE`, `SAGN`, `ChebNet`, `GPS`
 
 ## Tech Stack
 
@@ -238,4 +253,4 @@ The `adjacency_method` segment is optional for backward compatibility — keys w
 - **[React](https://react.dev/)** — Interactive components (islands)
 - **[Plotly.js](https://plotly.com/javascript/)** — Charts
 - **[Tailwind CSS](https://tailwindcss.com/)** — Styling
-- **[Cloudflare Pages](https://pages.cloudflare.com/)** — Hosting
+- **[GitHub Pages](https://pages.github.com/)** — Hosting

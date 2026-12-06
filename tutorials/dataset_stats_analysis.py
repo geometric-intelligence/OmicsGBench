@@ -18,6 +18,7 @@ Usage examples:
 import csv
 import itertools
 import json
+import math
 import os
 import os.path as osp
 import shutil
@@ -35,6 +36,8 @@ FOLD = 0
 TRAINING_SEED = 42
 # Kept apart from the training cache because per-combination caches are deleted after use.
 CACHE_ROOT = osp.join(osp.dirname(osp.dirname(osp.abspath(__file__))), 'data', 'omics_stats')
+# Committed per-dataset CSVs; webapp/scripts/import_stats.py builds the Explorer's stats.json from them.
+STATS_DIR = osp.join(osp.dirname(osp.dirname(osp.abspath(__file__))), 'stats')
 
 SPECIES_BY_DATASET = {
     'tuberculosis': 83332,  # M. tuberculosis (STRING adjacency)
@@ -143,6 +146,10 @@ def _compute_lcc_metrics(largest_cc_graph: nx.Graph) -> dict[str, float]:
             'diameter': float('nan'),
             'modularity': 0.0,
         }
+
+    if largest_cc_graph.number_of_edges() == 0:
+        # NetworkX < 3.7 divides by zero computing modularity on an edgeless graph.
+        return {'clustering_coefficient': 0.0, 'diameter': 0.0, 'modularity': 0.0}
 
     clustering_coefficient = nx.approximation.average_clustering(
         largest_cc_graph, trials=10_000, seed=0
@@ -424,10 +431,14 @@ def save_stats_to_json_for_webapp(all_stats: list[dict[str, Any]], output_file: 
             f'{stats["dataset"]}|{stats["node_sample_ratio"]}|{stats["method"]}|'
             f'{stats["adj_thresh"]}|{stats.get("adjacency_method", "")}'
         )
-        result[key] = stats
+        # Browsers reject NaN in JSON, and homophily is undefined on edgeless graphs.
+        result[key] = {
+            k: None if isinstance(v, float) and not math.isfinite(v) else v
+            for k, v in stats.items()
+        }
 
     with open(output_file, 'w') as f:
-        json.dump(result, f, indent=2)
+        json.dump(result, f, indent=2, allow_nan=False)
 
     print(f'Webapp JSON saved to {output_file}')
 
@@ -629,7 +640,7 @@ def main():
         all_datasets_stats.extend(all_stats)
 
         # Save to CSV
-        output_file = f'./stats/{dataset_name}/graph_stats_comprehensive.csv'
+        output_file = osp.join(STATS_DIR, dataset_name, 'graph_stats_comprehensive.csv')
         save_stats_to_csv(all_stats, output_file)
 
         # Create plots (unless skipped)
@@ -643,7 +654,7 @@ def main():
     save_stats_to_json_for_webapp(all_datasets_stats, webapp_json_path)
 
     print('\nAnalysis complete!')
-    print('Check the ./stats/ and ./plots/ directories for results.')
+    print(f'Check {STATS_DIR} and the ./plots/ directory for results.')
 
     # Print summary statistics
     total_combinations = (

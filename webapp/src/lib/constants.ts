@@ -1,12 +1,11 @@
 import type {
   DatasetInfo,
   DatasetName,
-  LeaderboardDatasetName,
+  DisplayMetric,
+  GraphStatsMetric,
   ModelCategory,
   RankingMetric,
-  DisplayMetric,
-  AdjacencyMethod,
-  StatsMetric,
+  Readout,
 } from './types';
 
 export const DATASETS: Record<DatasetName, DatasetInfo> = {
@@ -14,27 +13,11 @@ export const DATASETS: Record<DatasetName, DatasetInfo> = {
   addneuromed: { fullName: 'AddNeuroMed', color: '#f97316', emoji: '🧠' },
   parkinsons: { fullName: "Parkinson's", color: '#22c55e', emoji: '🔬' },
   brca: { fullName: 'BRCA', color: '#a855f7', emoji: '🎗️' },
-  tuberculosis: { fullName: 'Tuberculosis', color: '#14b8a6', emoji: '🦠' },
-  smoking: { fullName: 'Smoking', color: '#ef4444', emoji: '🚬' },
+  tuberculosis: { fullName: 'Tuberculosis', color: '#e11d48', emoji: '🫁' },
+  smoking: { fullName: 'Smoking', color: '#0d9488', emoji: '🚬' },
 };
 
-/** Datasets shown in the Dataset Explorer (all datasets with graph statistics). */
-export const EXPLORER_DATASETS: readonly DatasetName[] = [
-  'motrpac',
-  'addneuromed',
-  'parkinsons',
-  'brca',
-  'tuberculosis',
-  'smoking',
-] as const;
-
-/** Datasets with benchmark results on the Leaderboard. */
-export const LEADERBOARD_DATASETS: readonly LeaderboardDatasetName[] = [
-  'motrpac',
-  'addneuromed',
-  'parkinsons',
-  'brca',
-] as const;
+export const DATASET_ORDER = Object.keys(DATASETS) as DatasetName[];
 
 export const MODEL_CATEGORIES: Record<string, ModelCategory> = {
   'MLA-GNN': 'gnn',
@@ -64,6 +47,10 @@ export const MODEL_ORDER = [
 
 export const BASELINE_MODELS = ['ElasticNet', 'SVM'];
 
+export const MODEL_LABELS: Record<string, string> = {
+  ElasticNet: 'Elastic Net',
+};
+
 export const MODEL_COLORS: Record<string, string> = {
   MLP: '#6baed6',
   GIN: '#e41a1c',
@@ -74,14 +61,16 @@ export const MODEL_COLORS: Record<string, string> = {
   ChebNet: '#4d9221',
   GPS: '#17becf',
   'MLA-GNN': '#a6d96a',
-  ElasticNet: '#000000',
-  SVM: '#000000',
+  ElasticNet: '#475569',
+  SVM: '#94a3b8',
 };
 
-export const VALID_RATIOS = [0.3, 0.5, 0.8, 1.0] as const;
 export const VALID_METHODS = ['variance', 'correlation', 'distance_correlation', 'random'] as const;
-export const VALID_READOUTS = ['NoReadOut', 'OmicsReadOut'] as const;
-export const VALID_ADJACENCY_METHODS: readonly AdjacencyMethod[] = ['string', 'wgcna'] as const;
+
+export const READOUT_LABELS: Record<Readout, string> = {
+  OmicsReadOut: 'MLP readout',
+  NoReadOut: 'Mean pooling',
+};
 
 export const ADJACENCY_METHOD_LABELS: Record<string, string> = {
   string: 'PPI Network',
@@ -95,14 +84,23 @@ export const METHOD_LABELS: Record<string, string> = {
   random: 'Random',
 };
 
-export const RATIO_LABELS: Record<number, string> = {
-  0.3: '0.3',
-  0.5: '0.5',
-  0.8: '0.8',
-  1.0: '1.0',
-};
+/** Node sample ratios are n_train / p; 'full' keeps every feature, i.e. the smallest ratio. */
+export function ratioKey(ratio: number | string): string {
+  if (ratio === 'full') return 'full';
+  const value = Number(ratio);
+  return Number.isInteger(value) ? value.toFixed(1) : String(value);
+}
 
-export const VALID_THRESHOLDS = [0.02, 0.1, 0.2, 0.3, 0.4, 0.5];
+export function compareRatios(a: string, b: string): number {
+  if (a === b) return 0;
+  if (a === 'full') return -1;
+  if (b === 'full') return 1;
+  return parseFloat(a) - parseFloat(b);
+}
+
+export function formatRatio(ratio: string): string {
+  return ratio === 'full' ? 'All features' : `n/p = ${ratio}`;
+}
 
 export const CATEGORY_COLORS: Record<ModelCategory, string> = {
   gnn: '#8b5cf6',
@@ -110,32 +108,19 @@ export const CATEGORY_COLORS: Record<ModelCategory, string> = {
   baseline: '#0ea5e9',
 };
 
-export const METRIC_LABELS: Record<StatsMetric, string> = {
+export const METRIC_LABELS: Record<GraphStatsMetric, string> = {
   num_nodes: 'Number of Nodes',
   num_edges: 'Number of Edges',
   avg_degree: 'Average Node Degree',
   density_pct: 'Graph Density (%)',
-  degree_std: 'Degree Standard Deviation',
   largest_cc_ratio_pct: 'Largest Connected Component (%)',
   num_connected_components: 'Connected Components',
+  degree_std: 'Degree Standard Deviation',
+  homophily: 'Feature Homophily (edge Pearson r)',
   clustering_coefficient: 'Clustering Coefficient (LCC)',
   diameter: 'Diameter (LCC)',
-  modularity: 'Modularity (LCC)',
-  homophily: 'Feature Homophily',
+  modularity: 'Modularity (Louvain, LCC)',
 };
-
-/** Metrics shown in the Explorer grid, 3 per row. */
-export const EXPLORER_METRICS: readonly StatsMetric[] = [
-  'num_nodes',
-  'num_edges',
-  'avg_degree',
-  'density_pct',
-  'degree_std',
-  'largest_cc_ratio_pct',
-  'clustering_coefficient',
-  'homophily',
-  'modularity',
-] as const;
 
 export const RANKING_METRICS: Record<RankingMetric, string> = {
   val_f1_macro: 'Val F1 Macro',
@@ -144,7 +129,6 @@ export const RANKING_METRICS: Record<RankingMetric, string> = {
 
 export const DISPLAY_METRICS: Record<DisplayMetric, string> = {
   test_f1_macro: 'Test F1 Macro',
-  train_f1_macro: 'Train F1 Macro',
   test_f1_weighted: 'Test F1 Weighted',
   test_accuracy: 'Test Accuracy',
   test_auroc: 'Test AUROC',
